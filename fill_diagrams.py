@@ -399,6 +399,7 @@ def draw_field(d, x, y, segs, btn):
 
 
 def draw_footer(d, top, title, axes_lines, notes):
+    """Draw title, axes, legend and notes from `top` down; return the y below them."""
     x = 30 * SCALE
     y = top * SCALE
     d.text((x, y), title, font=font(14 * SCALE, bold=True), fill=(60, 60, 60))
@@ -421,6 +422,7 @@ def draw_footer(d, top, title, axes_lines, notes):
     for n in notes:
         d.text((x, y), n, font=f, fill=(90, 90, 90))
         y += 17 * SCALE
+    return y
 
 
 def render(template, out, dev, fields, buttons, axes, footer_top, title, macros=None,
@@ -435,7 +437,10 @@ def render(template, out, dev, fields, buttons, axes, footer_top, title, macros=
     for ax, name, inv in sorted(axes.get(dev, [])):
         merged[ax].append(name + (" (inverted)" if inv else ""))
     axes_lines = ["Axes   " + "     ".join(f"{a}: {', '.join(n)}" for a, n in merged.items())]
-    draw_footer(d, footer_top, title, axes_lines, notes)
+    bottom = draw_footer(d, footer_top, title, axes_lines, notes)
+    # The template's blank area below the footer is just padding: crop it off,
+    # leaving about the same margin under the last line as on the left.
+    img = img.crop((0, 0, img.width, min(img.height, bottom + 26 * SCALE)))
     unmapped = [k for (dv, k) in buttons if dv == dev
                 and k.startswith("Joy_") and int(k[4:]) not in fields]
     if unmapped:

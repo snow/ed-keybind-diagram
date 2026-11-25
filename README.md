@@ -85,7 +85,8 @@ Or pass any `.binds` file:
 python fill_diagrams.py "path/to/My Preset.4.2.binds"
 ```
 
-The script writes two PNGs (2× the template resolution) to `out/`:
+The script writes two PNGs to `out/`, at 2× the template resolution and
+cropped just below the notes:
 
 - `out/mcg-ultimate-filled.png`
 - `out/space-gunfighter-l-filled.png`
@@ -159,7 +160,7 @@ out/                                 Generated diagrams (git-ignored)
    button runs are reported as a warning.
 5. `render()` upscales the blank template, writes each field's text
    (shrinking the font until it fits), then draws the axes and legend in the
-   empty area below the stick.
+   empty area below the stick and crops the blank space under them.
 
 ## Adapting it
 
