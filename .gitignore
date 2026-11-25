@@ -1,0 +1,26 @@
+# Generated diagrams: rebuild with `python fill_diagrams.py`
+out/
+
+# Personal Elite Dangerous bindings (read from %LOCALAPPDATA%, never commit)
+*.binds
+*.start
+
+# Personal VKBDevCfg data, saved by each user (see README "Files from VKBDevCfg")
+config/
+templates/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+
+# OS clutter
+Thumbs.db
+desktop.ini
+.DS_Store
