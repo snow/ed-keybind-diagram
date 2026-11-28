@@ -8,6 +8,10 @@ Supported sticks:
 - **Gunfighter MCG Ultimate**: right hand, flight stick (`231D0125`)
 - **Space Gunfighter L**: left hand, thrusters (`231D0127`)
 
+A preset bound to a gamepad instead of the sticks is written as a Markdown
+cheat sheet with its gamepad, keyboard and mouse binds; see
+[Gamepad presets](#gamepad-presets).
+
 ## Requirements
 
 - Python 3.10 or newer
@@ -94,6 +98,43 @@ cropped just below the notes:
 It prints a `WARNING` for any button that is bound in the file but has no
 field on the diagram.
 
+## Gamepad presets
+
+When the preset has gamepad binds (`Device="GamePad"`) and none on the VKB
+sticks, there is no diagram to fill. The script writes `out/gamepad.md`
+instead and leaves the PNGs alone. The VKBDevCfg files are not needed for
+this.
+
+The file has three parts. SRV and On foot binds are left out of all of
+them.
+
+**Gamepad**, with one table each for:
+
+- **Sticks and triggers**: analogue axes.
+- **Buttons**: plain presses, and which buttons are held as modifiers.
+- **D-pad**: one row per held modifier, one column per direction. `—` is
+  the D-pad on its own.
+- **Other combos**: modifier combos on any other button.
+
+Buttons are named as on an Xbox pad, so `GamePad_FaceDown` is `A`. A
+modifier on another device is shown with its device, for example
+`Left Control (keyboard)`. `UI:` and rows marked `(panels)` are panel
+navigation; rows marked `(fighter)` are fighter orders.
+
+**General controls** and **Ship controls**: every keyboard and mouse bind,
+in one table per section of the game's Controls menu (Interface mode,
+Galaxy map, Flight, Targeting, and so on). Actions keep the game's order.
+A combo is written `` `Left Shift` + `/` ``: hold the first key, then press
+the last. An action with two binds lists both, joined by "or".
+
+`GROUPS` in the script assigns each action to a section by its `.binds`
+tag. An action that matches no pattern goes under Ship, Miscellaneous.
+Actions without an entry in `NAMES` are named from their tag, so
+`ExplorationFSSQuit` shows as `Quit` under the FSS heading.
+
+A preset that binds both the sticks and a gamepad is drawn as stick
+diagrams only.
+
 ## Reading the diagrams
 
 Each field lists every action on that button, separated by `·`. Plain
@@ -132,7 +173,9 @@ templates/                           Saved from VKBDevCfg (git-ignored)
   <grip>-buttons.jpg                   Logical Level view: macro buttons
 config/                              Saved from VKBDevCfg (git-ignored)
   <grip>.mcr                           Macro export
-out/                                 Generated diagrams (git-ignored)
+out/                                 Generated files (git-ignored)
+  <grip>-filled.png                    Filled stick diagram
+  gamepad.md                           Gamepad preset cheat sheet
 ```
 
 ## How it works
@@ -162,6 +205,12 @@ out/                                 Generated diagrams (git-ignored)
    (shrinking the font until it fits), then draws the axes and legend in the
    empty area below the stick and crops the blank space under them.
 
+For a gamepad preset, `main()` skips steps 1 to 5 and calls
+`gamepad_markdown()`. It groups the gamepad binds by held modifier and
+context, and the keyboard and mouse binds by Controls menu section
+(`control_group()`), then builds the tables. Both paths read the `.binds`
+file through `bindings()`.
+
 ## Adapting it
 
 - **Different binding names**: add entries to `NAMES` (buttons) or
@@ -176,6 +225,8 @@ out/                                 Generated diagrams (git-ignored)
   diagram; save it again after changing them.
 - **Another stick**: add a blank template, measure its fields, and add a
   field table and a `render()` call in `main()`.
+- **Different gamepad button names**: change `PAD_LABELS`, for example to
+  Cross / Circle / Square / Triangle for a PlayStation pad.
 
 ## Known gaps
 
@@ -190,7 +241,20 @@ out/                                 Generated diagrams (git-ignored)
   two-byte actions, `80|a b` = buttons a+1 and b+1 together. It was checked
   against one VKBDevCfg screenshot. Single-button steps and the table at
   byte 944 are not decoded yet.
-- Only joystick bindings are drawn; keyboard and mouse binds are ignored.
+- Stick diagrams show joystick binds only; keyboard and mouse binds are
+  listed for gamepad presets only.
+- The Controls menu sections in `GROUPS` are matched by tag name and were
+  checked against the game's action list by eye. They may not match the
+  menu exactly, for example Colonisation placement.
+- General and Ship controls are both read from the one `.binds` file
+  picked for the run. If `StartPreset.4.start` names different presets
+  for the two, the General controls shown are the ones in the Ship
+  preset.
+- A preset that mixes stick and gamepad binds gets stick diagrams only; its
+  gamepad binds are not written anywhere.
+- Gamepad support was checked against one Xbox-layout preset. A stick
+  pushed as a button (`Pos_` / `Neg_` key) shows as `+` / `-`, not as a
+  direction.
 
 ## TODO
 

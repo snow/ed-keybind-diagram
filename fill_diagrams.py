@@ -5,6 +5,10 @@ Usage: python fill_diagrams.py [path/to/file.binds]
 With no argument, the preset Elite currently has active is read from
 StartPreset.4.start (or StartPreset.start) in the game's Bindings folder.
 Diagrams and macros come from files saved with VKBDevCfg; see README.md.
+
+A preset bound to a gamepad instead of the sticks has no diagram to fill:
+its gamepad, keyboard and mouse binds are written to out/gamepad.md as
+Markdown tables.
 """
 import argparse
 import os
@@ -114,6 +118,12 @@ NAMES = {
     "FocusRightPanel": "Right panel", "GalaxyMapOpen": "Galaxy map",
     "SystemMapOpen": "System map", "Pause": "Pause menu",
     "PlayerHUDModeToggle": "HUD mode",
+    "RollLeftButton": "Roll left", "RollRightButton": "Roll right",
+    "HeadLookToggle": "Headlook",
+    "HyperSuperCombination": "FSD (supercruise / jump)", "OrbitLinesToggle": "Orbit lines",
+    "QuickCommsPanel": "Quick comms", "OpenCodexGoToDiscovery": "Codex",
+    "ExplorationFSSEnter": "FSS mode", "MicrophoneMute": "Mute microphone",
+    "HMDReset": "Reset HMD",
     # UI / panel navigation
     "UI_Up": "Up", "UI_Down": "Down", "UI_Left": "Left", "UI_Right": "Right",
     "UI_Select": "Select", "UI_Back": "Back",
@@ -127,6 +137,7 @@ AXIS_NAMES = {
     "YawAxisRaw": "Yaw", "RollAxisRaw": "Roll", "PitchAxisRaw": "Pitch",
     "LateralThrustRaw": "Lateral thrust", "VerticalThrustRaw": "Vertical thrust",
     "AheadThrust": "Forward thrust",
+    "HeadLookPitchAxisRaw": "Headlook pitch", "HeadLookYawAxis": "Headlook yaw",
     "PitchCamera": "cam pitch", "YawCamera": "cam yaw", "RollCamera": "cam roll",
     "CamTranslateXAxis": "cam X", "CamTranslateYAxis": "cam Y",
     "CamTranslateZAxis": "cam Z", "MoveFreeCamX": "free-cam X",
@@ -148,13 +159,16 @@ ORDER = ["ship", "ui", "mod", "fighter", "modkey", "macro"]
 # SRV and on-foot bindings are not drawn (yet).
 SKIPPED = {"srv", "onfoot"}
 SRV_TAGS = {"VerticalThrustersButton", "SteeringAxis", "DriveSpeedAxis",
-            "IncreaseSpeedButtonMax", "DecreaseSpeedButtonMax"}
+            "IncreaseSpeedButtonMax", "DecreaseSpeedButtonMax",
+            "IncreaseSpeedButtonPartial", "DecreaseSpeedButtonPartial",
+            "SteerLeftButton", "SteerRightButton", "ToggleDriveAssist",
+            "RecallDismissShip"}
 
 
 def context(tag):
     if "Buggy" in tag or tag in SRV_TAGS:
         return "srv"
-    if tag.startswith("Humanoid"):
+    if tag.startswith("Humanoid") or tag.endswith("_Humanoid"):
         return "onfoot"
     if tag.startswith("UI_") or tag in ("CycleNextPanel", "CyclePreviousPanel",
                                         "CycleNextPage", "CyclePreviousPage"):
@@ -164,44 +178,54 @@ def context(tag):
     return "ship"
 
 
+def is_stick(dev):
+    return dev.startswith("231D")  # VKB's USB vendor ID
+
+
+def bindings(path, wanted):
+    """Yield (tag, analogue, device, key, modifiers, inverted) for each input
+    bound on a device that `wanted(device)` accepts; SRV and on-foot are left out."""
+    for action in ET.parse(path).getroot():
+        if context(action.tag) in SKIPPED:
+            continue
+        inv = action.find("Inverted")
+        inv = inv is not None and inv.get("Value") == "1"
+        for sub in action:
+            dev, key = sub.get("Device"), sub.get("Key")
+            if not dev or not key or not wanted(dev):
+                continue
+            mods = [(m.get("Device"), m.get("Key")) for m in sub.findall("Modifier")]
+            # A <Binding> is an analogue axis; <Primary>/<Secondary> are presses.
+            yield action.tag, sub.tag == "Binding", dev, key, mods, inv
+
+
 def load_binds(path):
     """Return {(device, key): {ctx: [names]}} and {device: [(axis, name, inv)]}."""
-    root = ET.parse(path).getroot()
     buttons = defaultdict(lambda: defaultdict(list))
     axes = defaultdict(list)
     modkeys, unnamed = set(), set()
     combos = {}  # frozenset of pressed (device, key) -> friendly name
-    for action in root:
-        tag = action.tag
-        if context(tag) in SKIPPED:
+    for tag, analogue, dev, key, mods, inv in bindings(path, is_stick):
+        if analogue:
+            axes[dev].append((key.replace("Joy_", "").replace("Axis", ""),
+                              AXIS_NAMES.get(tag, tag), inv))
             continue
-        for sub in action:
-            dev, key = sub.get("Device"), sub.get("Key")
-            if not dev or not dev.startswith("231D") or not key:
-                continue
-            if sub.tag == "Binding":  # analogue axis
-                inv = action.find("Inverted")
-                inv = inv is not None and inv.get("Value") == "1"
-                axes[dev].append((key.replace("Joy_", "").replace("Axis", ""),
-                                  AXIS_NAMES.get(tag, tag), inv))
-                continue
-            mods = [(m.get("Device"), m.get("Key")) for m in sub.findall("Modifier")]
-            ctx = context(tag)
-            if tag not in NAMES:
-                unnamed.add(tag)
-            name = NAMES.get(tag, tag)
-            if mods:
-                for m in mods:
-                    modkeys.add(m)
-                name = "+".join(mod_label(m) for m in mods) + "+ " + name
-                if ctx != "fighter":
-                    ctx = "mod"
-            if key.startswith("Pos_") or key.startswith("Neg_"):
-                axes[dev].append((key.replace("Joy_", "").replace("Axis", ""),
-                                  name + " (button)", False))
-                continue
-            buttons[(dev, key)][ctx].append(name)
-            combos[frozenset([(dev, key), *mods])] = NAMES.get(tag, tag)
+        ctx = context(tag)
+        if tag not in NAMES:
+            unnamed.add(tag)
+        name = NAMES.get(tag, tag)
+        if mods:
+            for m in mods:
+                modkeys.add(m)
+            name = "+".join(mod_label(m) for m in mods) + "+ " + name
+            if ctx != "fighter":
+                ctx = "mod"
+        if key.startswith("Pos_") or key.startswith("Neg_"):
+            axes[dev].append((key.replace("Joy_", "").replace("Axis", ""),
+                              name + " (button)", False))
+            continue
+        buttons[(dev, key)][ctx].append(name)
+        combos[frozenset([(dev, key), *mods])] = NAMES.get(tag, tag)
     for m in modkeys:
         buttons[m]["modkey"].append(f"MODIFIER (hold) = {mod_label(m)}+")
     if unnamed:
@@ -457,6 +481,229 @@ def render(template, out, dev, fields, buttons, axes, footer_top, title, macros=
     print("wrote", HERE / "out" / out)
 
 
+# Gamepad presets: there is no diagram to fill, so the binds are written as
+# Markdown tables instead.
+GAMEPAD = "GamePad"
+# Xbox-layout names of the keys Elite writes as GamePad_<key>; the order here
+# is also the order they are listed in.
+PAD_LABELS = {
+    "FaceDown": "A", "FaceRight": "B", "FaceLeft": "X", "FaceUp": "Y",
+    "LBumper": "LB", "RBumper": "RB", "LTrigger": "LT", "RTrigger": "RT",
+    "Back": "Back", "LThumb": "Left stick click", "RThumb": "Right stick click",
+    "DPadUp": "D-pad up", "DPadDown": "D-pad down",
+    "DPadLeft": "D-pad left", "DPadRight": "D-pad right",
+    "LStickX": "Left stick X", "LStickY": "Left stick Y",
+    "RStickX": "Right stick X", "RStickY": "Right stick Y",
+}
+DPAD = [(GAMEPAD, f"GamePad_DPad{d}") for d in ("Up", "Down", "Left", "Right")]
+PAD_KEY = re.compile(r"(Pos_|Neg_)?GamePad_(.+)")
+# Marks a row whose binds are not plain ship actions.
+CTX_NOTES = {"ui": "panels", "fighter": "fighter"}
+MD_WIDTH = 80  # markdownlint's default line length (MD013)
+
+# Keyboard and mouse binds are listed too, grouped as in the game's Controls
+# menu: (category, heading, tag pattern). The first pattern that matches the
+# whole tag wins, so the order matters (YawCamera is a camera, not flight).
+# Tables are printed in this order; anything unmatched is Ship/Miscellaneous.
+KEYBOARD_DEVICES = ("Keyboard", "Mouse")
+GROUPS = [
+    ("General", "Interface mode", r"UI_.*|Cycle(Next|Previous)(Panel|Page)"),
+    ("General", "Galaxy map", r"Cam(Pitch|Yaw|Translate|Zoom).*|GalaxyMapHome"),
+    ("General", "Camera suite", r"PhotoCameraToggle|(Toggle)?VanityCamera.*|.*FreeCam.*|"
+                                r"FocusDistance(Inc|Dec)|"
+                                r"(Pitch|Yaw|Roll)Camera.*|ToggleRotationLock|FixCamera.*|"
+                                r"QuitCamera|ToggleAdvanceMode|FStop.*"),
+    ("General", "Holo-Me", r"CommanderCreator_.*"),
+    ("General", "Store", r"Store.*"),
+    ("General", "Colonisation placement", r".*(Settlement|Placement|ConstructionOption).*"),
+    ("Ship", "Mode switches", r"UIFocus|Focus.*Panel|QuickCommsPanel|(Galaxy|System)MapOpen|"
+                              r"ShowPGScoreSummaryInput|Pause|OpenCodexGoToDiscovery|"
+                              r"PlayerHUDModeToggle|ExplorationFSSEnter|HeadLookToggle"),
+    ("Ship", "Headlook", r"HeadLook.*"),
+    ("Ship", "Multicrew", r"MultiCrew.*"),
+    ("Ship", "Fighter orders", r"Order.*"),
+    ("Ship", "Full Spectrum System Scanner", r"ExplorationFSS.*"),
+    ("Ship", "Detailed Surface Scanner", r"(Exploration)?SAA.*"),
+    ("Ship", "Flight", r"(Yaw|Roll|Pitch).*|.*Thrust.*|ForwardKey|BackwardKey|SetSpeed.*|"
+                       r".*Throttle.*|ToggleFlightAssist|UseBoostJuice|HyperSuperCombination|"
+                       r"Supercruise|Hyperspace|OrbitLinesToggle|UseAlternateFlightValues.*"),
+    ("Ship", "Targeting", r"(Select|Cycle|Target).*Target.*|TargetWingman\d|"
+                          r"TargetNextRouteSystem|.*Subsystem|SelectHighestThreat|WingNavLock"),
+    ("Ship", "Weapons", r"(Primary|Secondary)Fire|.*FireGroup.*|DeployHardpoint.*"),
+    ("Ship", "Cooling", r"ToggleButtonUpInput|DeployHeatSink"),
+    ("Ship", "Miscellaneous", r".*"),
+]
+SHIP_ORDER = ["Flight", "Targeting", "Weapons", "Cooling", "Miscellaneous", "Mode switches",
+              "Headlook", "Multicrew", "Fighter orders", "Full Spectrum System Scanner",
+              "Detailed Surface Scanner"]
+KEY_SYMBOLS = {
+    "Slash": "/", "BackSlash": "\\", "Comma": ",", "Period": ".", "Minus": "-",
+    "Equals": "=", "LeftBracket": "[", "RightBracket": "]", "Apostrophe": "'",
+    "SemiColon": ";", "UpArrow": "Up", "DownArrow": "Down", "LeftArrow": "Left",
+    "RightArrow": "Right", "Grave": "Grave (backtick)",
+}
+
+
+def control_group(tag):
+    """(category, heading) of an action in the game's Controls menu."""
+    return next(g[:2] for g in GROUPS if re.fullmatch(g[2], tag))
+
+
+def words(name):
+    """Split CamelCase and snake_case: "LeftShift" -> ["Left", "Shift"]."""
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ",
+                  name).replace("_", " ").split()
+
+
+# Tag prefixes that repeat the keyboard table's heading ("ExplorationFSSQuit"
+# under "Full Spectrum System Scanner" is just "Quit").
+GROUP_PREFIXES = r"ExplorationFSS|ExplorationSAA|MultiCrew|CommanderCreator_|Order"
+
+
+def md_name(tag, under_heading=False):
+    """Friendly name of an action; without one, the tag split into words
+    ("ExplorationFSSQuit" -> "Exploration FSS quit", or "Quit" under its
+    group's heading)."""
+    name = NAMES.get(tag) or AXIS_NAMES.get(tag)
+    if not name:
+        bare = re.sub(r"(Button|Input)$", "", tag)
+        if under_heading:
+            bare = re.sub(f"^({GROUP_PREFIXES})", "", bare) or bare
+        first, *rest = words(bare)
+        name = " ".join([first, *(w if w.isupper() else w.lower() for w in rest)])
+    return name[:1].upper() + name[1:]
+
+
+def key_label(inp):
+    """Readable name of a keyboard or mouse input: Key_LeftShift -> "Left Shift"."""
+    dev, key = inp
+    if dev == GAMEPAD:
+        return pad_label(inp)
+    m = re.fullmatch(r"(Pos_|Neg_)?(?:Key|Mouse)_(.+)", key)
+    if not m:
+        return key
+    sign, name = m[1], m[2]
+    if dev == "Mouse" and name == "ZAxis" and sign:
+        return "Wheel up" if sign == "Pos_" else "Wheel down"
+    label = ("Mouse " if dev == "Mouse" else "") + (KEY_SYMBOLS.get(name) or " ".join(words(name)))
+    return label + {"Pos_": " +", "Neg_": " -"}.get(sign, "")
+
+
+def pad_label(inp):
+    """Readable name of a (device, key) input in a gamepad preset."""
+    dev, key = inp
+    m = PAD_KEY.fullmatch(key) if dev == GAMEPAD else None
+    if not m:
+        # A modifier on another device: Key_LeftControl -> "Left Control (keyboard)".
+        return f"{key_label(inp)} ({dev.lower()})"
+    label = PAD_LABELS.get(m[2], m[2])
+    # A trigger pulled as a button is written Pos_GamePad_LTrigger: just "LT".
+    if m[1] and not m[2].endswith("Trigger"):
+        label += " +" if m[1] == "Pos_" else " -"
+    return label
+
+
+def pad_order(inp):
+    dev, key = inp
+    m = PAD_KEY.fullmatch(key) if dev == GAMEPAD else None
+    names = list(PAD_LABELS)
+    return (m is None, names.index(m[2]) if m and m[2] in names else len(names), key)
+
+
+def md_table(header, rows):
+    """Markdown table with padded columns, so it also reads well as plain text."""
+    widths = [max(3, *(len(r[i]) for r in [header, *rows])) for i in range(len(header))]
+
+    def line(cells, pad=" "):
+        return "| " + " | ".join(c.ljust(w, pad) for c, w in zip(cells, widths)) + " |"
+
+    return [line(header), line([""] * len(header), "-"), *map(line, rows)]
+
+
+def gamepad_markdown(path):
+    """The gamepad, keyboard and mouse binds of `path` as a Markdown document."""
+    axes = defaultdict(list)                          # input -> [names]
+    presses = defaultdict(lambda: defaultdict(list))  # (mods, ctx) -> input -> [names]
+    modkeys = set()
+    for tag, analogue, dev, key, mods, inv in bindings(path, lambda d: d == GAMEPAD):
+        if analogue:
+            axes[(dev, key)].append(md_name(tag) + (" (inverted)" if inv else ""))
+            continue
+        modkeys.update(mods)
+        mods = tuple(sorted(mods, key=pad_order))
+        presses[(mods, context(tag))][(dev, key)].append(md_name(tag))
+    groups = sorted(presses, key=lambda g: ([pad_order(m) for m in g[0]], ORDER.index(g[1])))
+
+    def hold(mods, ctx):
+        label = " + ".join(map(pad_label, mods)) or "—"
+        return label + (f" ({CTX_NOTES[ctx]})" if ctx in CTX_NOTES else "")
+
+    lines = [f"# Elite Dangerous binds ({path.stem})", "",
+             f"Gamepad, keyboard and mouse binds from `{path.name}`,",
+             "General and Ship controls only."]
+
+    def section(title, intro, header, rows, level=3):
+        if rows:
+            lines.extend(["", "#" * level + " " + title, "", *intro, *md_table(header, rows)])
+
+    lines += ["", "## Gamepad"]
+    section("Sticks and triggers", [], ["Control", "Action"],
+            [[pad_label(a), " · ".join(axes[a])] for a in sorted(axes, key=pad_order)])
+
+    # Plain presses; the D-pad has its own table below.
+    plain = defaultdict(list)
+    for mods, ctx in groups:
+        if not mods:
+            prefix = CTX[ctx][0] + " " if CTX[ctx][0] else ""
+            for inp, names in presses[(mods, ctx)].items():
+                plain[inp].append(prefix + " / ".join(names))
+    for m in modkeys:
+        if m[0] == GAMEPAD:
+            plain[m].append("Modifier (hold)")
+    section("Buttons", [], ["Button", "Action"],
+            [[pad_label(b), " · ".join(plain[b])]
+             for b in sorted(plain, key=pad_order) if b not in DPAD or b in modkeys])
+
+    section("D-pad", ["Hold the button in the first column, then press the D-pad.", ""],
+            ["Hold", "Up", "Down", "Left", "Right"],
+            [[hold(*g), *(" / ".join(presses[g].get(d, [])) for d in DPAD)]
+             for g in groups if any(d in presses[g] for d in DPAD)])
+
+    section("Other combos", [], ["Hold", "Press", "Action"],
+            [[hold(*g), pad_label(inp), " / ".join(presses[g][inp])]
+             for g in groups if g[0]
+             for inp in sorted(presses[g], key=pad_order) if inp not in DPAD])
+
+    # Keyboard and mouse: one table per Controls menu group, actions in file
+    # order (which follows the menu).
+    keys = defaultdict(lambda: defaultdict(list))     # (category, heading) -> tag -> [keys]
+    for tag, analogue, dev, key, mods, inv in bindings(path, lambda d: d in KEYBOARD_DEVICES):
+        combo = " + ".join(f"`{key_label(i)}`" for i in [*mods, (dev, key)])
+        keys[control_group(tag)][tag].append(combo + (" (inverted)" if analogue and inv else ""))
+    for cat, order in (("General", [h for c, h, _ in GROUPS if c == "General"]),
+                       ("Ship", SHIP_ORDER)):
+        present = [h for h in order if (cat, h) in keys]
+        if present:
+            lines += ["", f"## {cat} controls (keyboard and mouse)"]
+        for h in present:
+            section(h, [], ["Action", "Keys"],
+                    [[md_name(t, under_heading=True), " or ".join(k)]
+                     for t, k in keys[(cat, h)].items()])
+
+    lines += ["", "## Notes", "",
+              "- Gamepad buttons are named as on an Xbox pad: A is the bottom face",
+              "  button.",
+              "- `UI:` binds and rows marked (panels) apply while a panel or menu",
+              "  has focus.",
+              "- Rows marked (fighter) are fighter orders.",
+              "- `A` + `B` means hold A, then press B.",
+              "- SRV and On foot binds are not listed."]
+    if any(len(l) > MD_WIDTH for l in lines):
+        # Table rows cannot be wrapped; tell markdownlint so.
+        lines[4:4] = ["", "<!-- markdownlint-disable-file MD013 -->"]
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("binds", nargs="?", type=Path,
@@ -464,8 +711,17 @@ def main():
     args = parser.parse_args()
     binds = args.binds or active_binds()
     print("Reading", binds)
-    buttons, axes, modkeys, combos = load_binds(binds)
     (HERE / "out").mkdir(exist_ok=True)
+    devices = {dev for _, _, dev, *_ in bindings(binds, lambda d: True)}
+    if GAMEPAD in devices:
+        if not any(map(is_stick, devices)):
+            out = HERE / "out" / "gamepad.md"
+            out.write_text(gamepad_markdown(binds), encoding="utf-8", newline="\n")
+            print("Gamepad preset (no stick binds): writing Markdown, not diagrams.")
+            print("wrote", out)
+            return
+        print("Preset also binds the gamepad; only the sticks are drawn.")
+    buttons, axes, modkeys, combos = load_binds(binds)
     preset = binds.stem
     stick = {MCG: "R-stick", SGF: "L-stick"}
     mods_note = "Modifiers:  " + "    ".join(
