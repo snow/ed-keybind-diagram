@@ -140,8 +140,8 @@ AXIS_NAMES = {
     "HeadLookPitchAxisRaw": "Headlook pitch", "HeadLookYawAxis": "Headlook yaw",
     "PitchCamera": "cam pitch", "YawCamera": "cam yaw", "RollCamera": "cam roll",
     "CamTranslateXAxis": "cam X", "CamTranslateYAxis": "cam Y",
-    "CamTranslateZAxis": "cam Z", "MoveFreeCamX": "free-cam X",
-    "MoveFreeCamY": "free-cam Y", "MoveFreeCamZ": "free-cam Z",
+    "CamTranslateZAxis": "cam Z", "CamZoomAxis": "cam zoom",
+    "MoveFreeCamX": "free-cam X", "MoveFreeCamY": "free-cam Y", "MoveFreeCamZ": "free-cam Z",
 }
 
 # (prefix, colour) per context; order = display order inside a field.
